@@ -14,7 +14,11 @@ import json
 intents = discord.Intents.default()
 intents.members = True          # 這一行絕對不能少！
 intents.message_content = True  # 讓機器人能讀取指令
-bot = commands.Bot(command_prefix='!', intents=intents)
+class MusicBot(commands.Bot):
+    async def setup_hook(self):
+        await self.tree.sync()
+
+bot = MusicBot(command_prefix='!', intents=intents)
 TOKEN = os.getenv("DISCORD_TOKEN")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 json_path = os.path.join(BASE_DIR, 'TAROT_RESPONSES.json')
@@ -68,6 +72,10 @@ FOOD_RESPONSES = [
     "飯捲","地瓜球","天婦羅","手做漢堡","刈包","肉圓","胡椒餅","水果","麻糬","粽子","月餅"
     ]
 
+WISH_RESPONSES = [
+    "宇宙收到你的願望啦(o゜▽゜)o☆,會實現的!","宇宙看到你的誠心了!他正在努力中!","宇宙聽到啦~你的願望會慢慢實現的!"
+]
+
 TAROT_RESPONSES = load_tarot()
 # 1. 設定鬧鐘時間 (例如晚上 22:30)
 tw_tz = timezone(timedelta(hours=8))
@@ -76,7 +84,6 @@ ALARM_TIME = time(hour=22, minute=30, tzinfo=tw_tz)
 
 ROLE_ID1=1487820279190388900
 ROLE_ID2=1487820036541513788
-ROLE_ID_book=1496196727412232232
 
 
 REMIND_TIMES1 = [
@@ -104,7 +111,6 @@ REMIND_TIMES3 = [
 ydl_opts = {
     'format': 'bestaudio/best',
     'noplaylist': True,
-    # 補上 User-Agent 避免被 Bilibili 擋 412
     'http_headers': {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         'Referer': 'https://www.bilibili.com/',
@@ -118,12 +124,14 @@ ydl_opts = {
 }
 FFMPEG_OPTIONS = {
     'before_options': (
-        '-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 '
-        '-headers "Referer: https://www.bilibili.com/\r\n'
-        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36\r\n"'
+        '-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5'
     ),
     'options': '-vn'
 }
+BILIBILI_FFMPEG_HEADERS = (
+    ' -headers "Referer: https://www.bilibili.com/\r\n'
+    'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36\r\n"'
+)
 
 def check_queue(ctx):
     """檢查清單並播放下一首的輔助函式"""
@@ -140,16 +148,96 @@ def check_queue(ctx):
         except:
             pass
 
-async def play_music(ctx, song_data):
+async def play_music(ctx, song_data, announce=True):
     url2 = song_data['url']
     vc = ctx.voice_client
     # 關鍵：不要用 from_probe，改用 FFmpegOpusAudio 或 FFmpegPCMAudio
-    # 直接手動指定路徑，並帶入我們寫好的 Headers
+    # 只對 Bilibili 串流附加其所需的 Referer 與 User-Agent。
     # 正確寫法（移除 executable 參數，讓系統使用預設路徑）
-    source = discord.FFmpegPCMAudio(url2, **FFMPEG_OPTIONS)
+    ffmpeg_options = FFMPEG_OPTIONS.copy()
+    if song_data.get('is_bilibili'):
+        ffmpeg_options['before_options'] += BILIBILI_FFMPEG_HEADERS
+    source = discord.FFmpegPCMAudio(url2, **ffmpeg_options)
     
     vc.play(source, after=lambda e: check_queue(ctx))
-    await ctx.send(f"🎵 正在播放: **{song_data['title']}**")
+    if announce:
+        message = f"🎵 正在播放: **{song_data['title']}**"
+        if ctx.interaction is not None:
+            await ctx.channel.send(message)
+        else:
+            await ctx.send(message)
+
+async def queue_or_play(ctx, song_data, announce=True):
+    if ctx.voice_client is None:
+        await ctx.author.voice.channel.connect()
+
+    vc = ctx.voice_client
+    if ctx.guild.id not in queues:
+        queues[ctx.guild.id] = []
+
+    if vc.is_playing() or vc.is_paused():
+        queues[ctx.guild.id].append(song_data)
+        return False
+
+    await play_music(ctx, song_data, announce=announce)
+    return True
+
+class SongChoiceView(discord.ui.View):
+    def __init__(self, ctx, songs):
+        super().__init__(timeout=120)
+        self.ctx = ctx
+        self.songs = songs
+        self.message = None
+        self.pick1.disabled = len(songs) < 1
+        self.pick2.disabled = len(songs) < 2
+        self.pick3.disabled = len(songs) < 3
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id != self.ctx.author.id:
+            await interaction.response.send_message("這不是你的選歌面板。", ephemeral=True)
+            return False
+        return True
+
+    async def _select_song(self, interaction, index):
+        if self.ctx.author.voice is None:
+            await interaction.response.edit_message(
+                content="請先加入語音頻道，再選擇歌曲。",
+                embeds=[],
+                view=None
+            )
+            return
+
+        await interaction.response.defer()
+        song = self.songs[index]
+        started = await queue_or_play(self.ctx, song, announce=False)
+        if started:
+            message = f"🎵 已選擇並開始播放：**{song['title']}**"
+        else:
+            message = f"✅ 已加入待播清單：**{song['title']}**"
+        await interaction.edit_original_response(content=message, embeds=[], view=None)
+
+    @discord.ui.button(label="播放 1", style=discord.ButtonStyle.primary)
+    async def pick1(self, interaction, button):
+        await self._select_song(interaction, 0)
+
+    @discord.ui.button(label="播放 2", style=discord.ButtonStyle.primary)
+    async def pick2(self, interaction, button):
+        await self._select_song(interaction, 1)
+
+    @discord.ui.button(label="播放 3", style=discord.ButtonStyle.primary)
+    async def pick3(self, interaction, button):
+        await self._select_song(interaction, 2)
+
+    async def on_timeout(self):
+        for item in self.children:
+            item.disabled = True
+        if self.message:
+            try:
+                await self.message.edit(view=self)
+            except discord.NotFound:
+                pass
+            except discord.HTTPException as error:
+                print(f"無法更新已逾時的選歌訊息：{error}")
 
 #async def play_music(ctx, song_info):
 #    """實際執行 FFMPEG 播放的函式"""
@@ -166,56 +254,121 @@ async def play_music(ctx, song_data):
 
 @bot.command()
 async def Play(ctx, *, url:str):
+    """搜尋 YouTube；輸入 bili:關鍵字 搜尋 Bilibili，也可貼上影片網址。"""
+    await play_request(ctx, url)
+
+@bot.hybrid_command(name="play")
+async def play_interactive(ctx, *, url: str):
+    """私密顯示前三筆搜尋結果，使用按鈕選擇歌曲。"""
+    await play_request(ctx, url)
+
+async def play_request(ctx, url):
+    interaction = ctx.interaction
+    search_input = url.strip()
+    is_url = search_input.lower().startswith(("https://", "http://"))
+
+    if interaction is not None:
+        await ctx.defer(ephemeral=True)
+
     if not ctx.author.voice:
+        message = "你必須先加入語音頻道！"
+        if interaction is not None:
+            return await interaction.edit_original_response(content=message)
         return await ctx.send("你必須先加入語音頻道！")
 
-    # 連線邏輯
-    if ctx.voice_client is None:
-        vc = await ctx.author.voice.channel.connect()
+    if is_url:
+        query = search_input
+        is_bilibili = "bilibili.com" in search_input.lower() or "b23.tv" in search_input.lower()
+        result_limit = 1
+    elif search_input.lower().startswith("bili:"):
+        query = f"bilisearch{3 if interaction is not None else 1}:{search_input[5:].strip()}"
+        is_bilibili = True
+        result_limit = 3 if interaction is not None else 1
     else:
-        vc = ctx.voice_client
+        result_limit = 3 if interaction is not None else 1
+        query = f"ytsearch{result_limit}:{search_input}"
+        is_bilibili = False
 
-    async with ctx.typing():
-        # 判斷輸入的是不是網址，如果不是，就加上搜尋前綴
-        if not url.startswith("https://"):
-            query = f"bilisearch1:{url}"
+    request_ydl_opts = ydl_opts.copy()
+    if not is_bilibili:
+        request_ydl_opts.pop('http_headers', None)
+
+    async def resolve_songs():
+        with yt_dlp.YoutubeDL(request_ydl_opts) as ydl:
+            await asyncio.sleep(random.uniform(1, 3))
+            loop = asyncio.get_running_loop()
+            info = await loop.run_in_executor(None, lambda: ydl.extract_info(query, download=False))
+
+        entries = info.get('entries') if isinstance(info, dict) else None
+        if entries is None:
+            entries = [info] if info else []
+
+        songs = []
+        for entry in entries:
+            if not entry:
+                continue
+            songs.append({
+                'url': entry['url'],
+                'title': entry.get('title') or '未知標題',
+                'duration': parse_duration(entry.get('duration')),
+                'thumbnail': entry.get('thumbnail'),
+                'webpage_url': entry.get('webpage_url') or entry.get('original_url'),
+                'is_bilibili': is_bilibili
+            })
+            if len(songs) >= result_limit:
+                break
+        return songs
+
+    try:
+        if interaction is None:
+            async with ctx.typing():
+                songs = await resolve_songs()
         else:
-            query = url
+            songs = await resolve_songs()
+    except Exception as error:
+        message = f"搜尋出錯或找不到影片：{error}"
+        if interaction is not None:
+            return await interaction.edit_original_response(content=message)
+        return await ctx.send(message)
 
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            try:
-                # 執行搜尋或解析網址
-                # 原本的做法 (會卡住心跳)
-                # info = ydl.extract_info(query, download=False)
+    if not songs:
+        message = "沒有找到符合的影片。"
+        if interaction is not None:
+            return await interaction.edit_original_response(content=message)
+        return await ctx.send(message)
 
-                # 修改後的做法 (在背景執行，不影響心跳)
-                loop = asyncio.get_event_loop()
-                await asyncio.sleep(random.uniform(1, 3))
-                info = await loop.run_in_executor(None, lambda: ydl.extract_info(query, download=False))
-                
-                # 如果是搜尋結果，info['entries'] 會是一個清單，取第一個
-                if 'entries' in info:
-                    info = info['entries'][0]
-                
-                # 這裡抓取 duration 並存入 song_data
-                duration_str = parse_duration(info.get('duration'))
-                song_data = {
-                    'url': info['url'], 
-                    'title': info['title'],
-                    'duration': duration_str # 存入格式化後的時長
-                }
-            except Exception as e:
-                return await ctx.send(f"搜尋出錯或找不到影片：{e}")
+    if interaction is not None and not is_url:
+        embeds = []
+        for index, song in enumerate(songs, 1):
+            embed = discord.Embed(
+                title=f"{index}. {song['title']}"[:256],
+                url=song.get('webpage_url'),
+                description=f"時長：{song['duration']}"
+            )
+            if song.get('thumbnail'):
+                embed.set_thumbnail(url=song['thumbnail'])
+            embeds.append(embed)
 
-        # 之後的播放與 Queue 邏輯保持不變...
-        if ctx.guild.id not in queues:
-            queues[ctx.guild.id] = []
+        view = SongChoiceView(ctx, songs)
+        view.message = await interaction.edit_original_response(
+            content="請選擇要播放的歌曲（只有你看得到）：",
+            embeds=embeds,
+            view=view
+        )
+        return
 
-        if vc.is_playing() or vc.is_paused():
-            queues[ctx.guild.id].append(song_data)
-            await ctx.send(f"✅ 已加入待播清單: **{info['title']}**`({duration_str})`")
+    selected_song = songs[0]
+    started = await queue_or_play(ctx, selected_song, announce=interaction is None)
+    if not started:
+        message = f"✅ 已加入待播清單：**{selected_song['title']}**`({selected_song['duration']})`"
+        if interaction is not None:
+            await interaction.edit_original_response(content=message)
         else:
-            await play_music(ctx, song_data)
+            await ctx.send(message)
+    elif interaction is not None:
+        await interaction.edit_original_response(
+            content=f"🎵 正在播放：**{selected_song['title']}**"
+        )
 
 # --- 新增功能：暫停/恢復 ---
 @bot.command()
@@ -327,6 +480,8 @@ async def before_alarm():
 ##匿名投稿區
 ADMIN_CHANNEL_ID =1488105547063492681
 PUBLIC_CHANNEL_ID =1487713981903667311
+#宇宙許願區
+WISH_CHANNEL_TD=1580227390318182560
 
 @bot.event
 async def on_message(message):
@@ -372,6 +527,10 @@ async def on_message(message):
         for i in range(77):
             keys = list(TAROT_RESPONSES.keys())
             reply_text +=keys[i] + " " + TAROT_RESPONSES[keys[i]]["name"] + "\n"
+        await message.reply(reply_text)
+
+    if message.channel.id == WISH_CHANNEL_TD :
+        reply_text = random.choice(WISH_RESPONSES)
         await message.reply(reply_text)
 
 
