@@ -111,20 +111,17 @@ REMIND_TIMES3 = [
 ydl_opts = {
     'format': 'bestaudio/best',
     'noplaylist': True,
+    'cookiefile': 'cookies.txt' if os.path.exists('cookies.txt') else None,
     'http_headers': {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         'Referer': 'https://www.bilibili.com/',
-    },
-    # 建議加上偏好音訊格式設定
-    'postprocessors': [{
-        'key': 'FFmpegExtractAudio',
-        'preferredcodec': 'mp3',
-        'preferredquality': '192',
-    }],
+    }
 }
 FFMPEG_OPTIONS = {
     'before_options': (
-        '-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5'
+        '-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 '
+        '-headers "Referer: https://www.bilibili.com/\r\n'
+        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\r\n"'
     ),
     'options': '-vn'
 }
