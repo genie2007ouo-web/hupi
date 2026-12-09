@@ -527,7 +527,7 @@ async def on_message(message):
             reply_text +=keys[i] + " " + TAROT_RESPONSES[keys[i]]["name"] + "\n"
         await message.reply(reply_text)
 
-    if message.channel.id == WISH_CHANNEL_TD and "許願" in message.content:
+    if message.channel.id == WISH_CHANNEL_TD:
         reply_text = random.choice(WISH_RESPONSES)
         await message.reply(reply_text)
 
