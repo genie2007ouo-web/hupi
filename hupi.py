@@ -106,21 +106,22 @@ REMIND_TIMES3 = [
     time(hour=23, minute=30, tzinfo=tw_tz),
     time(hour=0, minute=0, tzinfo=tw_tz)
 ]
-
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 # yt-dlp 設定
 ydl_opts = {
-    'format': 'bestaudio[ext=m4a]/bestaudio/best',
+    'format': 'bestaudio/best',
     'noplaylist': True,
     'cookiefile': 'cookies.txt' if os.path.exists('cookies.txt') else None,
+    'js_runtimes': {'node': {}},  # 指定使用容器內的 nodejs
     'http_headers': {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'User-Agent': USER_AGENT,
         'Referer': 'https://www.bilibili.com/',
     }
 }
 FFMPEG_OPTIONS = {
     'before_options': (
         '-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 '
-        '-user_agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" '
+        f'-user_agent "{USER_AGENT}" '
         '-referer "https://www.bilibili.com/"'
     ),
     'options': '-vn'
