@@ -109,7 +109,7 @@ REMIND_TIMES3 = [
 
 # yt-dlp 設定
 ydl_opts = {
-    'format': 'bestaudio/best',
+    'format': 'bestaudio[ext=m4a]/bestaudio/best',
     'noplaylist': True,
     'cookiefile': 'cookies.txt' if os.path.exists('cookies.txt') else None,
     'http_headers': {
@@ -120,8 +120,8 @@ ydl_opts = {
 FFMPEG_OPTIONS = {
     'before_options': (
         '-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 '
-        '-headers "Referer: https://www.bilibili.com/\r\n'
-        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\r\n"'
+        '-user_agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" '
+        '-referer "https://www.bilibili.com/"'
     ),
     'options': '-vn'
 }
