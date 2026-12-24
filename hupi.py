@@ -545,7 +545,7 @@ async def on_message(message):
     if bot.user.mentioned_in(message) and "聖誕節快樂" in message.content:
             # 準備回話清單
             reply_text = random.choice(CHRISTMAS_RESPONSES)
-            await message.reply(reply_text)
+            await message.reply(reply_text).format(name=message.author.display_name)
 
 @bot.event
 async def on_raw_reaction_add(payload):
