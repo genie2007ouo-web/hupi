@@ -76,6 +76,17 @@ WISH_RESPONSES = [
     "宇宙收到你的願望啦(o゜▽゜)o☆,會實現的!","宇宙看到你的誠心了!他正在努力中!","宇宙聽到啦~你的願望會慢慢實現的!"
 ]
 
+CHRISTMAS_RESPONSES = [
+    "聖誕快樂呀 {name}!今天有沒有收到什麼棒棒的禮物呢？(ﾉ>ω<)ﾉ",
+    "叮叮噹～聖誕快樂!今天天氣冷冷的，{name}要記得穿暖暖喔(｡・ω・｡) ",
+    "（偷偷塞一顆糖果）聖誕快樂！{name}今年也很努力了呢，要開心喔(,,・ω・,,)",
+    "嗚哇...聖誕老人會不會忘記來找我...（戳）不管啦，{name}聖誕快樂!",
+    "聖誕快樂～今天打算吃大餐還是跟朋友出去玩呢？✨",
+    "聖誕快樂吶~~願{name}的願望都能被聖誕老人看見喔(o゜▽゜)o☆",
+    "(戴上聖誕帽)Merry Christmas!看到 {name} 出現就是最棒的聖誕禮物了(≧∇≦)ﾉ",
+    "聖誕快樂！祝{name}今晚有個像雪花一樣溫柔的好夢喔(｡･ω･｡)ﾉ♡",
+]
+
 TAROT_RESPONSES = load_tarot()
 # 1. 設定鬧鐘時間 (例如晚上 22:30)
 tw_tz = timezone(timedelta(hours=8))
@@ -531,6 +542,10 @@ async def on_message(message):
         reply_text = random.choice(WISH_RESPONSES)
         await message.reply(reply_text)
 
+    if bot.user.mentioned_in(message) and "聖誕節快樂" in message.content:
+            # 準備回話清單
+            reply_text = random.choice(CHRISTMAS_RESPONSES)
+            await message.reply(reply_text)
 
 @bot.event
 async def on_raw_reaction_add(payload):
