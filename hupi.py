@@ -898,6 +898,7 @@ async def before_reboot():
 # 記得在 on_ready 啟動它
 @bot.event
 async def on_ready():
+    await bot.tree.sync()
     print(f"目前登入身份 --> {bot.user}")
     
     # 檢查任務是否已在執行，避免重複啟動
