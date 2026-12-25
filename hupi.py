@@ -1,6 +1,7 @@
 import discord
 from discord.ext import commands
 from discord.ext import tasks
+from discord.ui import Button, View
 from datetime import time, timedelta, timezone,datetime
 import yt_dlp
 import asyncio
@@ -86,6 +87,21 @@ CHRISTMAS_RESPONSES = [
     "(戴上聖誕帽)Merry Christmas!看到 {name} 出現就是最棒的聖誕禮物了(≧∇≦)ﾉ",
     "聖誕快樂！祝{name}今晚有個像雪花一樣溫柔的好夢喔(｡･ω･｡)ﾉ♡"
 ]
+
+WORD_PAIRS = [
+    ("牛奶", "豆漿"),
+    ("手機", "平板"),
+    ("麥當勞", "肯德基"),
+    ("西瓜", "哈密瓜"),
+    ("口罩", "圍巾"),
+    ("電影院", "KTV"),
+    ("可樂", "雪碧"),
+    ("牙刷", "牙膏"),
+    ("貓", "老虎"),
+    ("高鐵", "火車"),
+]
+
+games = {}
 
 TAROT_RESPONSES = load_tarot()
 # 1. 設定鬧鐘時間 (例如晚上 22:30)
@@ -438,6 +454,114 @@ async def Leave(ctx):
     else:
         await ctx.send("我目前不在任何語音頻道中。")
 
+#誰是臥底
+class WordButtonView(View):
+    def __init__(self, channel_id):
+        super().__init__(timeout=None)
+        self.channel_id = channel_id
+
+    @discord.ui.button(label="查看我的題目", style=discord.ButtonStyle.primary, emoji="🤫")
+    async def show_word(self, interaction: discord.Interaction, button: Button):
+        game = games.get(self.channel_id)
+        if not game or not game["started"]:
+            await interaction.response.send_message("目前沒有進行中的遊戲喔！", ephemeral=True)
+            return
+
+        user_id = interaction.user.id
+        if user_id not in game["roles"]:
+            await interaction.response.send_message("你沒有參加這一局的遊戲喔！", ephemeral=True)
+            return
+
+        word = game["words"][user_id]
+        await interaction.response.send_message(f"你的題目是：**{word}**\n（請不要唸出來，開始描述吧！）", ephemeral=True)
+
+@bot.tree.command(name="join", description="加入誰是臥底遊戲")
+async def join(interaction: discord.Interaction):
+    cid = interaction.channel_id
+    if cid not in games:
+        games[cid] = {"players": [], "started": False, "roles": {}, "words": {}}
+
+    game = games[cid]
+    if game["started"]:
+        await interaction.response.send_message("遊戲已經開始了，請等下一局！", ephemeral=True)
+        return
+
+    if interaction.user in game["players"]:
+        await interaction.response.send_message("你已經在名單裡囉！", ephemeral=True)
+        return
+
+    game["players"].append(interaction.user)
+    names = "、".join([p.display_name for p in game["players"]])
+    await interaction.response.send_message(
+        f"✅ {interaction.user.mention} 已加入！目前人數：{len(game['players'])}\n目前玩家：{names}"
+    )
+
+
+@bot.tree.command(name="start", description="開始誰是臥底（至少需要 3 人）")
+async def start(interaction: discord.Interaction):
+    cid = interaction.channel_id
+    game = games.get(cid)
+
+    if not game or len(game["players"]) < 3:
+        await interaction.response.send_message("至少需要 **3 人** 才能開始喔！請大家先輸入 `/join`", ephemeral=True)
+        return
+
+    if game["started"]:
+        await interaction.response.send_message("遊戲已經在進行中囉！", ephemeral=True)
+        return
+
+    game["started"] = True
+    civilian_word, undercover_word = random.choice(WORD_PAIRS)
+
+    # 隨機抽 1 位臥底
+    undercover = random.choice(game["players"])
+    game["undercover"] = undercover
+
+    for p in game["players"]:
+        if p.id == undercover.id:
+            game["roles"][p.id] = "臥底"
+            game["words"][p.id] = undercover_word
+        else:
+            game["roles"][p.id] = "平民"
+            game["words"][p.id] = civilian_word
+
+    view = WordButtonView(cid)
+    await interaction.response.send_message(
+        f"🎮 **誰是臥底開始！**（共 {len(game['players'])} 人，其中有 **1 位臥底**）\n"
+        f"請點擊下方按鈕偷偷查看自己的題目：",
+        view=view,
+    )
+
+
+@bot.tree.command(name="reveal", description="公佈答案並結束這一局")
+async def reveal(interaction: discord.Interaction):
+    cid = interaction.channel_id
+    game = games.get(cid)
+
+    if not game or not game["started"]:
+        await interaction.response.send_message("目前沒有進行中的遊戲。", ephemeral=True)
+        return
+
+    undercover = game["undercover"]
+    undercover_word = game["words"][undercover.id]
+    civilian_word = next(w for uid, w in game["words"].items() if uid != undercover.id)
+
+    await interaction.response.send_message(
+        f"📢 **答案揭曉！**\n"
+        f"🕵️ **臥底是**：{undercover.mention}\n"
+        f"🟢 平民詞：**{civilian_word}**\n"
+        f"🔴 臥底詞：**{undercover_word}**"
+    )
+    # 清除狀態，方便開下一局
+    del games[cid]
+
+
+@bot.tree.command(name="reset", description="重置目前的遊戲房間")
+async def reset(interaction: discord.Interaction):
+    cid = interaction.channel_id
+    if cid in games:
+        del games[cid]
+    await interaction.response.send_message("🔄 遊戲已重置，可以重新使用 `/join` 加入。")
 ##定時提醒part
 
 @tasks.loop(time=REMIND_TIMES1)
